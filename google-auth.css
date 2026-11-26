@@ -24,3 +24,51 @@
 .google-student-account{min-height:44px;padding:8px 12px;background:var(--white);border:1px solid var(--border-soft);border-radius:8px;color:var(--ink-muted);font-family:'Sarabun',sans-serif;font-size:1rem}
 .google-account-details{overflow-wrap:anywhere;text-align:left}
 @media(max-width:390px){.google-link-shell{padding:24px 20px;margin:24px auto}.google-link-details>div{grid-template-columns:minmax(0,1fr);gap:4px}.google-link-actions button{flex-basis:100%}}
+
+#googleLinkForm[hidden],#googleEmailChange[hidden],#googleEmailChange [hidden],.google-email-inbox-pagination[hidden]{display:none!important}
+#googleEmailChange h2{color:var(--ink);margin-bottom:8px}
+.google-email-change-text{color:var(--ink-muted);line-height:1.6;margin:0 0 16px}
+#googleEmailChange .google-link-details{margin:0;padding:14px 0;border-block:1px solid var(--border-soft)}
+#googleEmailChange .btn-outline-secondary{border:1px solid currentColor}
+#googleEmailChange .google-link-actions{margin-top:20px}
+
+.google-email-inbox-heading{margin-bottom:8px}
+.google-email-icon-button{width:44px;flex:none}
+.google-email-inbox-status{color:var(--ink-muted);margin:0 0 12px;overflow-wrap:anywhere}
+.google-email-inbox-status.is-error{color:var(--danger)}
+.google-email-inbox-feedback{
+  color:var(--success-hover);
+  background:var(--success-soft);
+  border:1px solid var(--success-border);
+  border-radius:8px;
+  padding:10px 12px;
+}
+.google-email-inbox-list{margin:0;padding:0;list-style:none}
+.google-email-inbox-list:not(:empty){border-top:1px solid var(--border-soft)}
+.google-email-request{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;
+  gap:16px;
+  padding:16px 0;
+  border-bottom:1px solid var(--border-soft);
+}
+.google-email-request-data{display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
+.google-email-request-data h3{font-family:'Sarabun',sans-serif;font-size:1.05rem;font-weight:700;margin:0;text-wrap:wrap}
+.google-email-request-data p{margin:0}
+.google-email-request-meta{color:var(--ink-muted);font-size:.9rem;font-variant-numeric:tabular-nums}
+.google-email-request-address{color:var(--ink);font-weight:600}
+.google-email-request-address span{color:var(--ink-muted);font-size:.9rem;font-weight:400;margin-inline-end:4px}
+.google-email-request-warning{color:var(--warning-ink);font-size:.9rem;font-weight:600}
+.google-email-request-actions,.google-email-inbox-pagination{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.google-email-inbox-pagination{justify-content:flex-end;margin-top:16px;color:var(--ink-muted)}
+.google-email-review-details{text-align:start;margin:0}
+.google-email-review-details dd{font-size:1rem}
+#googleEmailInboxToast{inset-inline-start:12px;inset-inline-end:auto}
+#googleEmailInboxToast strong{margin-bottom:8px}
+#googleEmailInboxTitle:focus-visible{outline:2px solid var(--pri);outline-offset:3px;border-radius:2px}
+#tab-email-changes button:focus-visible,#teacher-tab-email-changes:focus-visible{outline:3px solid var(--pri);outline-offset:2px}
+@media(max-width:620px){
+  .google-email-request{grid-template-columns:minmax(0,1fr);gap:12px}
+  .google-email-request-actions{justify-content:flex-start}
+}

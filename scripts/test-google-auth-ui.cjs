@@ -136,8 +136,13 @@ async function main() {
       await capture('link-preview-'+width);
     }
     duplicate=true;await page.locator('#googleLinkSubmit').click();
-    await page.waitForFunction(()=>document.querySelector('#googleLinkError').textContent.includes('บัญชีอื่น'));
+    await page.waitForSelector('#googleEmailChange:not([hidden])');
+    assert.match(await page.locator('#googleEmailChangeTitle').textContent(),/บัญชี Google อื่น/);
+    await page.locator('#googleEmailChangeBack').click();
+    assert.equal(await page.locator('#googleStudentCode').inputValue(),'๐๐๐๐๑','back preserves the entered code');
     duplicate=false;await page.locator('#googleLinkSubmit').click();
+    await page.waitForSelector('#googleLinkPreview:not([hidden])');
+    await page.locator('#googleLinkSubmit').click();
     await page.waitForSelector('#studentSection:not(.hidden)');
     assert.equal(await page.evaluate(()=>CU.id),'00001','server account wins over spoofed client session user');
     await page.reload({waitUntil:'networkidle'});await page.waitForSelector('#studentSection:not(.hidden)');

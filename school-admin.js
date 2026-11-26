@@ -221,7 +221,7 @@ function setManualMode(mode) {
 }
 
 function updateTeacherNavigation(name) {
-  var parent = name === 'reset' ? 'manual' : ['reward-report', 'exams'].includes(name) ? 'stats' : name;
+  var parent = ['reset', 'email-changes'].includes(name) ? 'manual' : ['reward-report', 'exams'].includes(name) ? 'stats' : name;
   document.querySelectorAll('.tn').forEach(function(button) {
     var active = button.dataset.tab === parent;
     button.classList.toggle('active', active);

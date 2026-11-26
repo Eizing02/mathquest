@@ -82,6 +82,21 @@
         <button id="googleLinkCancel" type="button" class="btn btn-outline-secondary" onclick="location.reload()" hidden>ยกเลิก</button>
       </div>
     </form>
+    <section id="googleEmailChange" aria-labelledby="googleEmailChangeTitle" hidden>
+      <h2 id="googleEmailChangeTitle" tabindex="-1"></h2>
+      <p id="googleEmailChangeText" class="google-email-change-text"></p>
+      <dl id="googleEmailChangeDetails" class="google-link-details" hidden>
+        <div><dt>รหัสนักเรียน</dt><dd id="googleEmailChangeCode"></dd></div>
+        <div id="googleEmailChangeDates" hidden><dt>ส่งคำขอเมื่อ</dt><dd id="googleEmailChangeSent"></dd></div>
+        <div id="googleEmailChangeExpiry" hidden><dt>หมดอายุ</dt><dd id="googleEmailChangeExpires"></dd></div>
+      </dl>
+      <p id="googleEmailChangeError" class="google-link-error" role="alert" hidden></p>
+      <p id="googleEmailChangeLive" class="visually-hidden" role="status"></p>
+      <div class="google-link-actions">
+        <button id="googleEmailChangeBack" type="button" class="btn btn-outline-secondary" onclick="backGoogleEmailChange()">ย้อนกลับ</button>
+        <button id="googleEmailChangeNext" type="button" class="btn btn-primary-action" onclick="continueGoogleEmailChange()"></button>
+      </div>
+    </section>
     <button type="button" class="google-link-signout" onclick="logout()">ออกจากระบบ / เปลี่ยนบัญชี Google</button>
   </section>
 </main>
@@ -262,11 +277,17 @@
     <div><strong>คำขอเชื่อมต่อ ScanSob ใหม่</strong><span id="scansobInboxToastText"></span><button type="button" class="btn btn-outline-secondary" onclick="openScanSobInbox()">ดูคำขอ</button></div>
     <button type="button" class="btn-close" aria-label="ปิดแจ้งเตือน ScanSob" onclick="dismissScanSobInboxToast(true)"></button>
   </div>
+  <div id="googleEmailInboxAnnouncement" class="visually-hidden" role="status"></div>
+  <div id="googleEmailInboxToast" class="scansob-inbox-toast google-email-inbox-toast" hidden>
+    <i class="fa-regular fa-envelope" aria-hidden="true"></i>
+    <div><strong id="googleEmailInboxToastText">มีคำขอเปลี่ยนอีเมลใหม่</strong><button type="button" class="btn btn-outline-secondary" onclick="openGoogleEmailInbox()">ดูคำขอ</button></div>
+    <button type="button" class="btn-close" aria-label="ปิดแจ้งเตือนคำขอเปลี่ยนอีเมล" onclick="dismissGoogleEmailInboxToast(true)"></button>
+  </div>
 
   <div class="container-fluid teacher-workspace">
     <nav class="t-nav" aria-label="เมนูจัดการสำหรับครู">
       <button class="tn active" id="teacher-tab-pin" data-tab="pin" aria-current="page" aria-controls="tab-pin" onclick="switchTab('pin',this)"><i class="fa-solid fa-key me-1" aria-hidden="true"></i>เช็คชื่อ</button>
-      <button class="tn" id="teacher-tab-manual" data-tab="manual" aria-controls="tab-manual tab-reset" onclick="switchTab('manual',this)"><i class="fa-solid fa-users me-1" aria-hidden="true"></i>นักเรียน<span id="studentNavCount" class="tn-badge hidden" aria-hidden="true">0</span></button>
+      <button class="tn" id="teacher-tab-manual" data-tab="manual" aria-controls="tab-manual tab-reset tab-email-changes" onclick="switchTab('manual',this)"><i class="fa-solid fa-users me-1" aria-hidden="true"></i>นักเรียน<span id="studentNavCount" class="tn-badge hidden" aria-hidden="true">0</span><span id="googleEmailNavCount" class="tn-badge hidden" aria-hidden="true">0</span></button>
       <button class="tn" id="teacher-tab-shop" data-tab="shop" aria-controls="tab-shop" aria-label="ร้านค้า ไม่มีออเดอร์รอดำเนินการ" onclick="switchTab('shop',this)">
         <i class="fa-solid fa-store me-1" aria-hidden="true"></i>ร้านค้า
         <span class="tn-badge hidden" id="shopNavCount" aria-hidden="true">0</span>
@@ -276,6 +297,7 @@
     <div class="teacher-subnav hidden" id="studentSubnav" role="tablist" aria-label="งานนักเรียน">
       <button id="student-edit-tab" role="tab" aria-selected="true" aria-controls="tab-manual" onclick="switchTab('manual')">ข้อมูลเข้าเรียน</button>
       <button id="teacher-tab-reset" role="tab" aria-selected="false" aria-controls="tab-reset" tabindex="-1" onclick="switchTab('reset')">คำขอเปลี่ยนรหัสผ่าน <span class="tn-badge hidden" id="resetNavCount">0</span></button>
+      <button id="teacher-tab-email-changes" type="button" role="tab" aria-selected="false" aria-controls="tab-email-changes" tabindex="-1" onclick="switchTab('email-changes')" hidden>คำขอเปลี่ยนอีเมล <span id="googleEmailTabCount" class="tn-badge hidden" aria-hidden="true">0</span></button>
     </div>
     <div class="teacher-subnav hidden" id="reportSubnav" role="tablist" aria-label="ประเภทรายงาน">
       <button id="teacher-tab-exams" role="tab" aria-selected="false" aria-controls="tab-exams" tabindex="-1" onclick="switchTab('exams')">คะแนนสอบ</button>
@@ -351,6 +373,22 @@
         </div>
       </div>
     </div>
+
+    <section class="t-pane" id="tab-email-changes" role="tabpanel" aria-labelledby="teacher-tab-email-changes" hidden>
+      <div class="workspace-heading google-email-inbox-heading">
+        <h2 id="googleEmailInboxTitle" tabindex="-1">คำขอเปลี่ยนอีเมล</h2>
+        <button type="button" class="btn btn-outline-secondary google-email-icon-button" onclick="refreshGoogleEmailInbox()"
+                aria-label="รีเฟรชคำขอเปลี่ยนอีเมล" title="รีเฟรชคำขอเปลี่ยนอีเมล"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+      </div>
+      <p id="googleEmailInboxStatus" class="google-email-inbox-status" role="status"></p>
+      <p id="googleEmailInboxFeedback" class="google-email-inbox-feedback" role="status" hidden></p>
+      <ul id="googleEmailInboxList" class="google-email-inbox-list" aria-label="คำขอรออนุมัติ" onclick="handleGoogleEmailReview(event)"></ul>
+      <div id="googleEmailInboxPagination" class="google-email-inbox-pagination" hidden>
+        <button id="googleEmailInboxPrev" type="button" class="btn btn-outline-secondary" onclick="pageGoogleEmailInbox(-1)">ก่อนหน้า</button>
+        <span id="googleEmailInboxPage"></span>
+        <button id="googleEmailInboxNext" type="button" class="btn btn-outline-secondary" onclick="pageGoogleEmailInbox(1)">ถัดไป</button>
+      </div>
+    </section>
 
     <!-- ── TAB: PASSWORD RESET ── -->
     <div class="t-pane" id="tab-reset" role="tabpanel" aria-labelledby="teacher-tab-reset" hidden>
@@ -1212,6 +1250,7 @@
 <script defer src="./app.js"></script>
 <script defer src="./school-admin.js"></script>
 <script defer src="./google-auth.js"></script>
+<script defer src="./google-email-change.js"></script>
 <script defer src="./scansob.js"></script>
 <script defer src="./scansob-inbox.js"></script>
 <script defer src="./attendance-location.js"></script>

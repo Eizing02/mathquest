@@ -6,6 +6,7 @@ var googleLinkPreview = null;
 var googleLinkChanging = false;
 var googleGuardTimer = null;
 var googleAuthSubscription = null;
+var googleBrowserUserId = '';
 
 function isGoogleLoginActive() { return !!(CU && CU.authMode === 'google' && !CU.isGuest); }
 
@@ -86,12 +87,13 @@ function hideGoogleAppViews() {
   });
 }
 
-function renderGoogleLinkForm(changing) {
+function renderGoogleLinkForm(changing, emailChangeRequest) {
   if (typeof resetStudentHome === 'function') resetStudentHome();
   if (typeof resetStudentProfileStyle === 'function') resetStudentProfileStyle();
   if (typeof cancelAttendanceLocation === 'function') cancelAttendanceLocation();
   googleLinkChanging = !!changing;
   googleLinkPreview = null;
+  stopStudentGoogleEmailChange();
   hideGoogleAppViews();
   document.getElementById('loginSection').classList.add('hidden');
   document.getElementById('googleLinkSection').classList.remove('hidden');
@@ -104,7 +106,8 @@ function renderGoogleLinkForm(changing) {
   document.getElementById('googleLinkCancel').hidden = !changing;
   document.getElementById('googleLinkError').hidden = true;
   document.getElementById('googleLinkSubmitText').textContent = 'ตรวจสอบรหัส';
-  document.getElementById('googleStudentCode').focus();
+  if (!emailChangeRequest) document.getElementById('googleStudentCode').focus();
+  if (!changing) startStudentGoogleEmailChange(googleAccount, emailChangeRequest);
 }
 
 function editGoogleStudentCode() {
@@ -119,7 +122,7 @@ function editGoogleStudentCode() {
 
 async function submitGoogleStudentLink(event) {
   if (event) event.preventDefault();
-  if (googleLinkBusy) return;
+  if (googleLinkBusy || document.getElementById('googleLinkForm').hidden) return;
   var code = googleLinkPreview ? googleLinkPreview.id : normalizeGoogleStudentCode(document.getElementById('googleStudentCode').value);
   var errorEl = document.getElementById('googleLinkError');
   errorEl.hidden = true;
@@ -134,6 +137,7 @@ async function submitGoogleStudentLink(event) {
     var result = await googleRpc('mq_student_link', {
       p_action: googleLinkPreview ? (googleLinkChanging ? 'switch' : 'claim') : 'lookup', p_student_code: code
     });
+    if (!result.ok && result.code === 'STUDENT_ALREADY_LINKED' && !googleLinkChanging && showGoogleEmailChangeConflict(code)) return;
     if (!result.ok) throw new Error(googleAuthMessage(result.code));
     if (!googleLinkPreview) {
       googleLinkPreview = result.student;
@@ -177,6 +181,12 @@ async function enterGoogleAccount(account) {
     return;
   }
   if (account.state !== 'linked') throw new Error('บัญชีนี้ยังเข้าใช้งานไม่ได้');
+  if (account.role === 'STUDENT') {
+    var approved = await getApprovedGoogleEmailChange(account);
+    if (isGuestMode() || googleAccount !== account) return;
+    if (approved) { renderGoogleLinkForm(false, approved); return; }
+  }
+  stopStudentGoogleEmailChange();
   CU = Object.assign({ status: 'success' }, account);
   hideGoogleAppViews();
   document.getElementById('loginSection').classList.add('hidden');
@@ -194,6 +204,7 @@ async function enterGoogleAccount(account) {
     await loadCurrentSession(); await loadSettings(); await loadTeacherShopItems();
     startShopOrderNotifications();
     startScanSobInbox();
+    startGoogleEmailInbox();
   } else {
     document.getElementById('googleStudentAccountButton').hidden = false;
     document.getElementById('studentExamButton').hidden = false;
@@ -246,6 +257,7 @@ async function bootstrapGoogleLogin() {
   if (isGuestMode()) return;
   if (result.error) { setGoogleLoginStatus(googleAuthMessage(result.error), true); return; }
   if (!result.data.session) return;
+  googleBrowserUserId = (result.data.session.user || {}).id || '';
   googleAuthBusy = true;
   setGoogleLoginStatus('กำลังตรวจสอบบัญชี Google...');
   try {
@@ -255,7 +267,9 @@ async function bootstrapGoogleLogin() {
     setGoogleLoginStatus('');
   } catch (error) {
     stopSchoolSync(); stopStudentGiftNotifications(); stopShopOrderNotifications(); stopScanSobInbox();
+    stopGoogleEmailInbox(); stopStudentGoogleEmailChange();
     stopGoogleAccountGuard(); teacherAdminToken = '';
+    googleBrowserUserId = '';
     hideGoogleAppViews(); CU = {}; googleAccount = null;
     document.getElementById('loginSection').classList.remove('hidden');
     document.getElementById('googleSignedOutAction').hidden = false;
@@ -274,14 +288,20 @@ async function signOutGoogleAccount() {
     localStorage.removeItem('mathquest-google-auth-v1');
     localStorage.removeItem('mathquest-google-auth-v1-code-verifier');
     googleAccount = null;
+    googleBrowserUserId = '';
   }
 }
 
 window.addEventListener('load', function() {
   if (!isSupabaseConfigured()) return;
   if (!window.supabase || !window.supabase.createClient) return;
-  var subscription = getSupabase().auth.onAuthStateChange(function(event) {
-    if ((event === 'SIGNED_OUT' || event === 'USER_DELETED') && isGoogleLoginActive()) {
+  var subscription = getSupabase().auth.onAuthStateChange(function(event, session) {
+    var switchedAccount = event === 'SIGNED_IN' && session && session.user
+      && googleBrowserUserId && session.user.id !== googleBrowserUserId;
+    if ((event === 'SIGNED_OUT' || event === 'USER_DELETED' || switchedAccount) && googleAccount && !isGuestMode()) {
+      googleAccount = null;
+      stopGoogleAccountGuard();
+      stopGoogleEmailInbox(); stopStudentGoogleEmailChange();
       setTimeout(function() { window.location.replace(window.location.origin + window.location.pathname); }, 0);
     }
   });

@@ -2802,7 +2802,7 @@ function initAccessibleTabs() {
   document.querySelectorAll('[role="tablist"]').forEach(function(tablist) {
     tablist.addEventListener('keydown', function(event) {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].indexOf(event.key) === -1) return;
-      var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+      var tabs = Array.from(tablist.querySelectorAll('[role="tab"]:not([hidden]):not(:disabled)'));
       var current = tabs.indexOf(document.activeElement);
       if (current < 0 || !tabs.length) return;
       event.preventDefault();
@@ -4101,6 +4101,7 @@ function switchTab(name, btn) {
   updateTeacherNavigation(name);
   if (name === 'stats') loadStats();
   if (name === 'reset') loadPasswordResetRequests();
+  if (name === 'email-changes') refreshGoogleEmailInbox();
   if (name === 'shop') loadTeacherShopItems();
   if (name === 'reward-report') loadRewardReport();
   if (name === 'exams') loadTeacherExams();
@@ -5108,6 +5109,8 @@ async function logout() {
   var googleLogout = !isGuestMode() || !!googleAccount;
   stopGoogleAccountGuard();
   stopScanSobInbox();
+  stopGoogleEmailInbox();
+  stopStudentGoogleEmailChange();
   stopSchoolSync();
   teacherAdminToken = '';
   if (isGuestMode()) clearGuestSession();
