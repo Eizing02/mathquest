@@ -4155,6 +4155,10 @@ async function loadCurrentSession() {
         dateLabel.className = 'pin-sub' + (res.stale ? ' session-date-stale' : '');
       }
       var gradeLabel = typeof formatGradeDisplay === 'function' ? formatGradeDisplay(res.grade) : res.grade;
+      var closeStateEl = document.getElementById('closeSessionCardState');
+      if (closeStateEl) {
+        closeStateEl.textContent = 'กำลังเปิดคาบ ' + gradeLabel + ' (' + res.sessionDateLabel + ')' + (res.expired ? ' — PIN หมดอายุแล้ว' : '');
+      }
       document.getElementById('displayPIN').textContent = res.pin;
       document.getElementById('expiryLabel').textContent = 'หมดอายุ ' + res.expiry + ' น.';
       document.getElementById('pinGradeLabel').textContent = 'ชั้น ' + gradeLabel;
@@ -4164,10 +4168,12 @@ async function loadCurrentSession() {
         txt.textContent = 'คาบชั้น ' + gradeLabel + ' วันที่ ' + res.sessionDateLabel + ' หมดอายุแล้ว (PIN: ' + res.pin + ') กรุณาปิดคาบ';
       } else {
         bar.className = 'sess-bar open';
-        dot.innerHTML = '<span class="pulse"></span>';
+        dot.innerHTML = '<span class="pulse" aria-hidden="true"></span>';
         txt.textContent = 'คาบ: ' + gradeLabel + ' | วันที่ ' + res.sessionDateLabel + ' | PIN: ' + res.pin + ' | หมดอายุ ' + res.expiry + ' น.';
       }
     } else {
+      var closeStateClosed = document.getElementById('closeSessionCardState');
+      if (closeStateClosed) closeStateClosed.textContent = 'ยังไม่มีคาบเรียนที่เปิดอยู่';
       bar.className = 'sess-bar closed';
       dot.textContent = '—';
       txt.textContent = 'ยังไม่มีคาบเรียนที่เปิดอยู่';
@@ -4997,13 +5003,13 @@ async function loadHistEdit() {
         + '</div></div>'
         + '<div id="er-' + escHtml(rowKey) + '" class="edit-row">'
         + '<div class="edit-row-inner">'
-        + '<select id="esel-' + escHtml(rowKey) + '" class="form-select form-select-sm edit-status-select" onchange="syncEditPointsState(\'' + escHtml(rowKey) + '\')">'
+        + '<select id="esel-' + escHtml(rowKey) + '" class="form-select form-select-sm edit-status-select" aria-label="สถานะเข้าเรียน วันที่ ' + escHtml(dateLabel) + '" onchange="syncEditPointsState(\'' + escHtml(rowKey) + '\')">'
         + '<option value="มา"' + (l.status === 'มา' ? ' selected' : '') + '>มา</option>'
         + '<option value="กิจกรรม"' + (l.status === 'กิจกรรม' ? ' selected' : '') + '>กิจกรรม</option>'
         + '<option value="ขาด"' + (l.status === 'ขาด' ? ' selected' : '') + '>ขาด</option>'
         + '<option value="ลา"' + (l.status === 'ลา' ? ' selected' : '') + '>ลา</option>'
         + '</select>'
-        + '<input id="epts-' + escHtml(rowKey) + '" type="number" min="0" step="1" class="form-control form-control-sm edit-points-input" value="' + points + '" placeholder="แต้ม">'
+        + '<input id="epts-' + escHtml(rowKey) + '" type="number" min="0" step="1" class="form-control form-control-sm edit-points-input" aria-label="แต้มเข้าเรียน วันที่ ' + escHtml(dateLabel) + '" value="' + points + '" placeholder="แต้ม">'
         + '<button class="btn btn-sm fw-bold btn-primary-action btn-compact" data-sid="' + escHtml(sid) + '" data-dk="' + escHtml(dk) + '" data-log-id="' + escHtml(logId) + '" data-row-key="' + escHtml(rowKey) + '" onclick="saveEdit(this)">บันทึก</button>'
         + '<button class="btn btn-sm btn-outline-secondary btn-compact" data-row-key="' + escHtml(rowKey) + '" onclick="document.getElementById(\'er-\'+this.dataset.rowKey).classList.remove(\'is-open\')">ยกเลิก</button>'
         + '</div></div>';

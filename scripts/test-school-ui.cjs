@@ -65,6 +65,16 @@ async function main() {
     assert.match(await page.locator('#targetGrade option[value="ม.2"]').textContent(),/ทุกห้อง/);
     assert.equal(await page.locator('#newStudentGrade option[value="ม.2"]').count(),0);
     assert.equal(await page.locator('#statGrade option[value="ม.2"]').count(),1);
+    // Scrollable custom grade picker stays inside viewport and syncs with #targetGrade
+    await page.locator('#targetGradeTrigger').click();
+    assert.ok(await page.locator('#targetGradePanel').isVisible());
+    const pickerRect = await page.locator('#targetGradePanel').boundingBox();
+    const vp = page.viewportSize();
+    assert.ok(pickerRect.y >= 0 && pickerRect.y + pickerRect.height <= vp.height, 'grade picker panel stays within viewport height');
+    assert.ok(pickerRect.x >= 0 && pickerRect.x + pickerRect.width <= vp.width, 'grade picker panel stays within viewport width');
+    await page.locator('#targetGradeList .grade-picker-option[data-value="ม.2"]').click();
+    assert.equal(await page.locator('#targetGrade').evaluate(el => el.value), 'ม.2');
+    assert.ok(!await page.locator('#targetGradePanel').isVisible());
     assert.equal(await page.locator('#studentNavCount').textContent(),'1');
     await page.locator('#teacher-tab-manual').click();
     assert.ok(await page.locator('#manual-view-single').isVisible());

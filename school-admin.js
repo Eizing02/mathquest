@@ -218,6 +218,168 @@ async function refreshSchoolRooms() {
     else if (choose) select.value = '';
     select.disabled = !schoolRooms.length && id !== 'newStudentGrade';
   });
+  syncTargetGradePicker();
+}
+
+var targetGradePickerBound = false;
+
+function closeTargetGradePicker(restoreFocus) {
+  var picker = document.getElementById('targetGradePicker');
+  var trigger = document.getElementById('targetGradeTrigger');
+  var panel = document.getElementById('targetGradePanel');
+  if (!picker || !trigger || !panel || panel.hidden) return;
+  panel.hidden = true;
+  picker.classList.remove('is-open', 'is-upward');
+  trigger.setAttribute('aria-expanded', 'false');
+  if (restoreFocus) trigger.focus();
+}
+
+function openTargetGradePicker() {
+  var picker = document.getElementById('targetGradePicker');
+  var trigger = document.getElementById('targetGradeTrigger');
+  var panel = document.getElementById('targetGradePanel');
+  var list = document.getElementById('targetGradeList');
+  var select = document.getElementById('targetGrade');
+  if (!picker || !trigger || !panel || !list || !select || select.disabled) return;
+  var rect = trigger.getBoundingClientRect();
+  var spaceBelow = window.innerHeight - rect.bottom - 16;
+  var spaceAbove = rect.top - 16;
+  var openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+  var maxHeight = Math.max(140, Math.min(248, openUp ? spaceAbove : spaceBelow));
+  list.style.maxHeight = maxHeight + 'px';
+  picker.classList.toggle('is-upward', openUp);
+  picker.classList.add('is-open');
+  panel.hidden = false;
+  trigger.setAttribute('aria-expanded', 'true');
+  var active = list.querySelector('.grade-picker-option[aria-selected="true"]') || list.querySelector('.grade-picker-option');
+  if (active) {
+    active.focus();
+    if (typeof active.scrollIntoView === 'function') active.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function selectTargetGradeValue(value) {
+  var select = document.getElementById('targetGrade');
+  if (!select) return;
+  select.value = value;
+  select.dispatchEvent(new Event('change', { bubbles: true }));
+  updateTargetGradeTriggerLabel();
+  closeTargetGradePicker(true);
+}
+
+function updateTargetGradeTriggerLabel() {
+  var select = document.getElementById('targetGrade');
+  var trigger = document.getElementById('targetGradeTrigger');
+  var valueEl = document.getElementById('targetGradeValue');
+  var list = document.getElementById('targetGradeList');
+  if (!select || !trigger || !valueEl) return;
+  var selectedOption = select.options[select.selectedIndex];
+  var text = selectedOption ? selectedOption.textContent : '-- เลือกชั้น / ห้อง --';
+  valueEl.textContent = text;
+  valueEl.classList.toggle('is-placeholder', !select.value);
+  trigger.disabled = !!select.disabled;
+  if (list) {
+    Array.prototype.forEach.call(list.querySelectorAll('.grade-picker-option'), function(item) {
+      var isSelected = item.dataset.value === select.value;
+      item.setAttribute('aria-selected', String(isSelected));
+      item.classList.toggle('is-selected', isSelected);
+    });
+  }
+}
+
+function bindTargetGradePicker() {
+  if (targetGradePickerBound) return;
+  var picker = document.getElementById('targetGradePicker');
+  var trigger = document.getElementById('targetGradeTrigger');
+  var panel = document.getElementById('targetGradePanel');
+  var list = document.getElementById('targetGradeList');
+  var select = document.getElementById('targetGrade');
+  if (!picker || !trigger || !panel || !list || !select) return;
+  targetGradePickerBound = true;
+
+  trigger.addEventListener('click', function() {
+    if (panel.hidden) openTargetGradePicker();
+    else closeTargetGradePicker(false);
+  });
+
+  trigger.addEventListener('keydown', function(event) {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (panel.hidden) openTargetGradePicker();
+    }
+  });
+
+  list.addEventListener('click', function(event) {
+    var option = event.target.closest('.grade-picker-option');
+    if (!option) return;
+    selectTargetGradeValue(option.dataset.value || '');
+  });
+
+  list.addEventListener('keydown', function(event) {
+    var items = Array.prototype.slice.call(list.querySelectorAll('.grade-picker-option'));
+    if (!items.length) return;
+    var index = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeTargetGradePicker(true);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      items[Math.min(items.length - 1, index + 1)].focus();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[Math.max(0, index - 1)].focus();
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0].focus();
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1].focus();
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (index >= 0) selectTargetGradeValue(items[index].dataset.value || '');
+    } else if (event.key === 'Tab') {
+      closeTargetGradePicker(false);
+    }
+  });
+
+  select.addEventListener('change', updateTargetGradeTriggerLabel);
+
+  document.addEventListener('click', function(event) {
+    if (!panel.hidden && !picker.contains(event.target)) closeTargetGradePicker(false);
+  });
+
+  var lastPickerWidth = window.innerWidth;
+  window.addEventListener('resize', function() {
+    if (panel.hidden) {
+      lastPickerWidth = window.innerWidth;
+      return;
+    }
+    if (window.innerWidth !== lastPickerWidth) {
+      lastPickerWidth = window.innerWidth;
+      closeTargetGradePicker(false);
+    }
+  });
+}
+
+function syncTargetGradePicker() {
+  var select = document.getElementById('targetGrade');
+  var list = document.getElementById('targetGradeList');
+  if (!select || !list) return;
+  bindTargetGradePicker();
+  var itemsHtml = Array.prototype.map.call(select.options, function(option) {
+    if (!option.value) return '';
+    var isCombined = /^ม\.[1-6]$/.test(option.value) && option.textContent.indexOf('ทุกห้อง') !== -1;
+    var isSelected = option.value === select.value;
+    var mainLabel = isCombined ? option.value : option.textContent;
+    return '<li role="option" tabindex="-1" class="grade-picker-option' + (isSelected ? ' is-selected' : '') + (isCombined ? ' is-combined' : '') + '" data-value="' + escHtml(option.value) + '" aria-selected="' + String(isSelected) + '">'
+      + '<span class="grade-picker-option-label">' + escHtml(mainLabel)
+      + (isCombined ? ' <span class="grade-picker-tag">รวมทุกห้อง</span>' : '')
+      + '</span>'
+      + '<i class="fa-solid fa-check grade-picker-check" aria-hidden="true"></i>'
+      + '</li>';
+  }).join('');
+  list.innerHTML = itemsHtml || '<li class="grade-picker-empty">ยังไม่มีนักเรียนในระบบ</li>';
+  updateTargetGradeTriggerLabel();
 }
 
 function setManualMode(mode) {

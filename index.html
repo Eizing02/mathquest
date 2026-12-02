@@ -338,36 +338,50 @@
       <div class="row g-3">
         <div class="col-md-6">
           <div class="card p-4 h-100">
-            <h2 class="teacher-section-title fw-bold text-primary mb-3"><i class="fa-solid fa-door-open me-2"></i>เปิดคาบเรียน</h2>
-            <label class="form-label" for="targetGrade">ชั้น / ห้องที่จะเปิดคาบ</label>
+            <h2 class="teacher-section-title fw-bold text-primary mb-3"><i class="fa-solid fa-door-open me-2" aria-hidden="true"></i>เปิดคาบเรียน</h2>
+            <label class="form-label" id="targetGradeLabel" for="targetGradeTrigger">ชั้น / ห้องที่จะเปิดคาบ</label>
             <p class="attendance-location-policy"><i class="fa-solid fa-location-dot me-1" aria-hidden="true"></i>นักเรียนเช็คชื่อด้วย PIN และตำแหน่งภายใน 100 เมตร<br>จุดอ้างอิง 17.131333, 102.103092 · หากเครื่องตรวจตำแหน่งไม่ได้ ครูตรวจสอบตัวจริงและบันทึกให้ได้</p>
-<select id="targetGrade" class="form-select mb-3">
-              <option value="">กำลังโหลดห้องเรียน...</option>
-            </select>
-            <button class="btn w-100 mb-3 fw-bold"
-                    style="background:var(--pri);color:#fff;border-radius:12px" onclick="generatePIN()">
-              <i class="fa-solid fa-shuffle me-2"></i>สุ่มรหัส PIN (40 นาที)
+            <div class="grade-picker mb-3" id="targetGradePicker">
+              <select id="targetGrade" class="grade-picker-native" tabindex="-1" aria-hidden="true">
+                <option value="">กำลังโหลดห้องเรียน...</option>
+              </select>
+              <button type="button" id="targetGradeTrigger" class="grade-picker-trigger"
+                      aria-haspopup="listbox" aria-expanded="false" aria-controls="targetGradeList"
+                      aria-labelledby="targetGradeLabel targetGradeValue" disabled>
+                <span class="grade-picker-value is-placeholder" id="targetGradeValue">กำลังโหลดห้องเรียน...</span>
+                <i class="fa-solid fa-chevron-down grade-picker-caret" aria-hidden="true"></i>
+              </button>
+              <div id="targetGradePanel" class="grade-picker-panel" hidden>
+                <ul id="targetGradeList" class="grade-picker-list" role="listbox" aria-labelledby="targetGradeLabel" tabindex="-1"></ul>
+              </div>
+            </div>
+            <button type="button" class="btn w-100 mb-3 fw-bold btn-primary-action" onclick="generatePIN()">
+              <i class="fa-solid fa-shuffle me-2" aria-hidden="true"></i>สุ่มรหัส PIN (40 นาที)
             </button>
             <div class="pin-box">
               <div class="pin-digits" id="displayPIN">- - - -</div>
-              <div class="pin-sub" style="color:#818cf8" id="pinGradeLabel"></div>
-              <div class="pin-sub" style="color:#f87171" id="expiryLabel"></div>
-              <div class="pin-sub" id="sessionDateLabel"></div>
+              <div class="pin-sub pin-grade" id="pinGradeLabel"></div>
+              <div class="pin-sub pin-expiry" id="expiryLabel"></div>
+              <div class="pin-sub pin-date" id="sessionDateLabel"></div>
             </div>
           </div>
         </div>
         <div class="col-md-6">
-          <div class="card p-4 h-100" style="border:1px solid #fee2e2">
-            <h2 class="teacher-section-title fw-bold text-danger mb-3"><i class="fa-solid fa-door-closed me-2"></i>ปิดคาบเรียน</h2>
+          <div class="card p-4 h-100 card-close-session">
+            <h2 class="teacher-section-title fw-bold text-danger mb-3"><i class="fa-solid fa-door-closed me-2" aria-hidden="true"></i>ปิดคาบเรียน</h2>
             <p class="session-close-help">
               กดเพื่อดูรายชื่อนักเรียนที่ยังไม่เช็คชื่อ<br>
               เลือกสถานะ "ขาด" "ลา" หรือ "กิจกรรม" ก่อนปิดคาบ
             </p>
+            <div class="close-session-meta" id="closeSessionCardMeta" aria-live="polite">
+              <span class="close-session-meta-label">สถานะคาบปัจจุบัน</span>
+              <strong id="closeSessionCardState">ยังไม่มีคาบเรียนที่เปิดอยู่</strong>
+            </div>
             <button id="closeSessionBtn" class="btn btn-danger fw-bold w-100 mt-auto btn-danger-action" onclick="closeSession()" disabled>
-              <i class="fa-solid fa-xmark-circle me-2"></i>ปิดคาบและเลือกสถานะ
+              <i class="fa-solid fa-xmark-circle me-2" aria-hidden="true"></i>ปิดคาบและเลือกสถานะ
             </button>
             <button id="cancelSessionBtn" class="btn btn-outline-danger fw-bold w-100 mt-2" onclick="cancelSession()" disabled>
-              <i class="fa-solid fa-rotate-left me-2"></i>ยกเลิกการเปิดคาบ
+              <i class="fa-solid fa-rotate-left me-2" aria-hidden="true"></i>ยกเลิกการเปิดคาบ
             </button>
           </div>
         </div>
@@ -925,7 +939,7 @@
           <input id="newRoomName" class="form-control" placeholder="เช่น ม.2/1" maxlength="30">
         </div>
         <div class="alert mb-0 alert-note">
-          รหัสผ่านเริ่มต้นจะเป็นรหัสประจำตัวนักเรียน และระบบจะบังคับเปลี่ยนรหัสผ่านเมื่อเข้าใช้งานครั้งแรก
+          นักเรียนเข้าสู่ระบบด้วยบัญชี Google แล้วกรอกรหัสนักเรียน 5 หลักนี้เพื่อเชื่อมบัญชีใช้งาน
         </div>
       </div>
       <div class="modal-footer border-0 px-4 pb-4 pt-0">
@@ -1085,7 +1099,9 @@
       <div class="modal-body profile-style-body">
         <div class="profile-style-portrait">
           <div class="mq-avatar mq-avatar-editor" id="profileStyleAvatar">
-            <img id="profileStylePhoto" class="profile-style-photo" alt="ตัวอย่างรูปโปรไฟล์" draggable="false">
+            <img id="profileStylePhoto" class="profile-style-photo"
+                 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 80'%3E%3Ccircle cx='40' cy='40' r='40' fill='%23e0e7ff'/%3E%3Ctext x='50%25' y='55%25' text-anchor='middle' font-size='32' fill='%231d4ed8'%3E👤%3C/text%3E%3C/svg%3E"
+                 alt="ตัวอย่างรูปโปรไฟล์" draggable="false">
           </div>
           <button type="button" class="profile-style-photo-button" id="profileStyleChangePhoto" onclick="chooseProfileStylePhoto()">
             <i class="fa-solid fa-camera" aria-hidden="true"></i><span>เปลี่ยนรูป</span>
