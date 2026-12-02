@@ -1648,6 +1648,7 @@ async function getStudentHistoryDb(studentId, targetMonth) {
       return {
         id: r.id,
         date: formatDate(r.timestamp),
+        time: formatTime(r.timestamp),
         dateKey: dateKeyBangkok(r.timestamp),
         status: String(r.status || '').trim(),
         points: Number(r.points) || 0
@@ -1664,6 +1665,7 @@ async function getStudentHistoryDb(studentId, targetMonth) {
     return {
       id: r.id,
       date: formatDate(r.timestamp),
+      time: formatTime(r.timestamp),
       dateKey: dateKeyBangkok(r.timestamp),
       status: String(r.status || '').trim(),
       points: Number(r.points) || 0
@@ -1766,11 +1768,15 @@ async function getCurrentSessionStatusDb() {
 async function generateNewPINDb(targetGrade) {
   if (!targetGrade) return { status: 'fail', message: 'กรุณาเลือกห้องเรียน' };
   await refreshSchoolRooms();
-  if (schoolRooms.indexOf(normalizeGrade(targetGrade)) === -1) {
+  var normalized = normalizeGrade(targetGrade);
+  var hasMatchingRoom = schoolRooms.some(function(room) {
+    return isStudentInSessionGrade(room, normalized);
+  });
+  if (!hasMatchingRoom) {
     return { status: 'fail', message: 'ห้องนี้ไม่มีนักเรียนในระบบ กรุณาเลือกห้องที่มีอยู่จริง' };
   }
   var result = await schoolRpc('open_school_attendance_session', Object.assign(teacherTokenArgs(), {
-    p_grade: normalizeGrade(targetGrade), p_expected_version: schoolSemester.version
+    p_grade: normalized, p_expected_version: schoolSemester.version
   }));
   if (result.status !== 'success') return result;
   return {
@@ -1823,6 +1829,7 @@ async function getPendingCloseSessionStudentsDb() {
   var start = safeDate(s.session_start);
   var sessionDate = start ? dateKeyBangkok(start) : '';
   if (!sessionDate) return { status: 'fail', msg: 'ไม่พบวันที่เปิดคาบ กรุณาตรวจสอบการตั้งค่าคาบ', students: [] };
+  var sessionId = String(s.active_session_id || '').trim();
   var allStudents = await runQuery(client.from('students')
     .select('id,name,grade')
     .eq('role', 'STUDENT')
@@ -1834,10 +1841,13 @@ async function getPendingCloseSessionStudentsDb() {
   var checked = {};
   if (ids.length) {
     var logs = await runQuery(client.from('attendance_logs')
-      .select('student_id,timestamp')
+      .select('student_id,timestamp,session_id')
       .in('student_id', ids));
     (logs || []).forEach(function(log) {
-      if (dateKeyBangkok(log.timestamp) === sessionDate) checked[log.student_id] = true;
+      var matched = sessionId
+        ? String(log.session_id || '').trim() === sessionId
+        : dateKeyBangkok(log.timestamp) === sessionDate;
+      if (matched) checked[log.student_id] = true;
     });
   }
   var pending = students.filter(function(st) {
@@ -1854,7 +1864,8 @@ async function getPendingCloseSessionStudentsDb() {
     status: 'success',
     grade: grade,
     students: pending,
-    sessionId: String(s.active_session_id || '').trim(),
+    sessionId: sessionId,
+    sessionStart: start.toISOString(),
     sessionDate: sessionDate,
     sessionDateLabel: formatThaiLongDate(toNoonIso(sessionDate)),
     stale: sessionDate !== dateKeyBangkok(now)
@@ -1876,9 +1887,10 @@ async function closeAttendanceAndMarkAbsentDb(statusRows) {
   });
   var sessionDate = pending.sessionDate;
   var sessionId = pending.sessionId || null;
+  var absentTimestamp = pending.sessionStart || toNoonIso(sessionDate);
   var rows = (pending.students || []).map(function(st) {
     return {
-      timestamp: toNoonIso(sessionDate),
+      timestamp: absentTimestamp,
       student_id: st.id,
       status: statusMap[st.id] || 'ขาด',
       points: 0,
@@ -1896,7 +1908,8 @@ async function closeAttendanceAndMarkAbsentDb(statusRows) {
   var absent = rows.filter(function(row) { return row.status === 'ขาด'; }).length;
   var leave = rows.filter(function(row) { return row.status === 'ลา'; }).length;
   var activity = rows.filter(function(row) { return row.status === 'กิจกรรม'; }).length;
-  return { status: 'success', msg: 'ปิดคาบ ' + grade + ' วันที่ ' + pending.sessionDateLabel + ' เรียบร้อย: ขาด ' + absent + ' คน, ลา ' + leave + ' คน, กิจกรรม ' + activity + ' คน' };
+  var gradeLabel = typeof formatGradeDisplay === 'function' ? formatGradeDisplay(grade) : grade;
+  return { status: 'success', msg: 'ปิดคาบ ' + gradeLabel + ' วันที่ ' + pending.sessionDateLabel + ' เรียบร้อย: ขาด ' + absent + ' คน, ลา ' + leave + ' คน, กิจกรรม ' + activity + ' คน' };
 }
 
 async function getSessionCheckInsDb(sessionId) {
@@ -1945,13 +1958,26 @@ async function bulkSetAttendanceDb(studentIds, dates, status, points) {
   return data || {};
 }
 
-async function manualCheckInDb(studentId, dateStr, status, points) {
+async function manualCheckInDb(studentId, dateStr, status, points, logId) {
   var client = getSupabase();
   var cid = String(studentId || '').trim();
   if (['มา', 'ขาด', 'ลา', 'กิจกรรม'].indexOf(status) === -1) return { status: 'fail', msg: 'สถานะไม่ถูกต้อง' };
-  if (!cid || !dateStr) return { status: 'fail', msg: 'ข้อมูลไม่ครบ' };
+  if (!cid || (!dateStr && !logId)) return { status: 'fail', msg: 'ข้อมูลไม่ครบ' };
   var hasPoints = points !== undefined && points !== null && points !== '';
   var pointValue = Math.max(0, Math.floor(Number(points) || 0));
+  var targetId = logId !== undefined && logId !== null && String(logId).trim() !== '' ? String(logId).trim() : '';
+  if (targetId) {
+    var directPayload = { status: status };
+    if (status !== 'มา') directPayload.points = 0;
+    else if (hasPoints) directPayload.points = pointValue;
+    var updated = await runQuery(client.from('attendance_logs')
+      .update(directPayload)
+      .eq('id', targetId)
+      .eq('student_id', cid)
+      .select('id'));
+    if (!updated || !updated.length) return { status: 'fail', msg: 'ไม่พบรายการที่ต้องการแก้ไข' };
+    return { status: 'updated', msg: 'อัปเดตสำเร็จ' };
+  }
   var rows = await runQuery(client.from('attendance_logs')
     .select('id,timestamp,status,points')
     .eq('student_id', cid));
@@ -1981,8 +2007,8 @@ async function manualCheckInDb(studentId, dateStr, status, points) {
   return { status: 'added', msg: 'เพิ่มข้อมูลสำเร็จ' };
 }
 
-async function editAttendanceRecordDb(studentId, dateStr, status, points) {
-  return manualCheckInDb(studentId, dateStr, status, points);
+async function editAttendanceRecordDb(studentId, dateStr, status, points, logId) {
+  return manualCheckInDb(studentId, dateStr, status, points, logId);
 }
 
 async function getStudentPetDb(studentId) {
@@ -4128,17 +4154,18 @@ async function loadCurrentSession() {
         dateLabel.textContent = 'วันที่เข้าเรียน ' + res.sessionDateLabel + (res.stale ? ' (คาบค้าง)' : '');
         dateLabel.className = 'pin-sub' + (res.stale ? ' session-date-stale' : '');
       }
+      var gradeLabel = typeof formatGradeDisplay === 'function' ? formatGradeDisplay(res.grade) : res.grade;
       document.getElementById('displayPIN').textContent = res.pin;
       document.getElementById('expiryLabel').textContent = 'หมดอายุ ' + res.expiry + ' น.';
-      document.getElementById('pinGradeLabel').textContent = 'ชั้น ' + res.grade;
+      document.getElementById('pinGradeLabel').textContent = 'ชั้น ' + gradeLabel;
       if (res.expired) {
         bar.className = 'sess-bar expired';
         dot.textContent = '!';
-        txt.textContent = 'คาบชั้น ' + res.grade + ' วันที่ ' + res.sessionDateLabel + ' หมดอายุแล้ว (PIN: ' + res.pin + ') กรุณาปิดคาบ';
+        txt.textContent = 'คาบชั้น ' + gradeLabel + ' วันที่ ' + res.sessionDateLabel + ' หมดอายุแล้ว (PIN: ' + res.pin + ') กรุณาปิดคาบ';
       } else {
         bar.className = 'sess-bar open';
         dot.innerHTML = '<span class="pulse"></span>';
-        txt.textContent = 'คาบ: ' + res.grade + ' | วันที่ ' + res.sessionDateLabel + ' | PIN: ' + res.pin + ' | หมดอายุ ' + res.expiry + ' น.';
+        txt.textContent = 'คาบ: ' + gradeLabel + ' | วันที่ ' + res.sessionDateLabel + ' | PIN: ' + res.pin + ' | หมดอายุ ' + res.expiry + ' น.';
       }
     } else {
       bar.className = 'sess-bar closed';
@@ -4162,9 +4189,10 @@ async function generatePIN() {
     var res = await generateNewPINDb(g);
     Swal.close();
     if (res.status === 'success') {
+      var gradeLabel = typeof formatGradeDisplay === 'function' ? formatGradeDisplay(g) : g;
       document.getElementById('displayPIN').textContent = res.pin;
       document.getElementById('expiryLabel').textContent = 'หมดอายุ ' + res.expiry + ' น.';
-      document.getElementById('pinGradeLabel').textContent = 'ชั้น ' + g;
+      document.getElementById('pinGradeLabel').textContent = 'ชั้น ' + gradeLabel;
       await loadCurrentSession();
     } else {
       Swal.fire({
@@ -4198,8 +4226,9 @@ async function closeSession() {
         + '</select></td>'
         + '</tr>';
     }).join('');
+    var pendingGradeLabel = typeof formatGradeDisplay === 'function' ? formatGradeDisplay(pending.grade) : pending.grade;
     var html = pending.students.length
-      ? '<div class="text-start mb-2 close-session-summary"><strong>วันที่เข้าเรียน ' + escHtml(pending.sessionDateLabel) + '</strong><br>คาบชั้น ' + escHtml(pending.grade) + ' | นักเรียนที่ยังไม่เช็คชื่อ ' + pending.students.length + ' คน'
+      ? '<div class="text-start mb-2 close-session-summary"><strong>วันที่เข้าเรียน ' + escHtml(pending.sessionDateLabel) + '</strong><br>คาบชั้น ' + escHtml(pendingGradeLabel) + ' | นักเรียนที่ยังไม่เช็คชื่อ ' + pending.students.length + ' คน'
         + (pending.stale ? '<div class="close-session-stale"><i class="fa-solid fa-triangle-exclamation me-1"></i>คาบนี้เปิดจากวันก่อน ข้อมูลทั้งหมดจะบันทึกลงวันที่เปิดคาบ</div>' : '') + '</div>'
         + '<div class="close-session-list">'
         + '<table class="table table-sm align-middle mb-0"><thead class="table-light"><tr><th>#</th><th class="text-start">นักเรียน</th><th>สถานะ</th></tr></thead><tbody>'
@@ -4949,27 +4978,34 @@ async function loadHistEdit() {
       list.innerHTML = '<div class="text-center py-4 text-muted small">ไม่พบข้อมูล</div>';
       return;
     }
-    list.innerHTML = logs.map(function(l) {
+    var dayCounts = {};
+    logs.forEach(function(l) {
+      dayCounts[l.dateKey] = (dayCounts[l.dateKey] || 0) + 1;
+    });
+    list.innerHTML = logs.map(function(l, idx) {
       var dk = l.dateKey;
+      var logId = l.id !== undefined && l.id !== null ? String(l.id) : '';
+      var rowKey = logId ? 'log-' + logId : dk + '-' + idx;
       var points = Number(l.points) || 0;
-      return '<div class="hist-item" id="hi-' + dk + '">'
-        + '<span class="hist-date">' + l.date + '</span>'
+      var dateLabel = dayCounts[dk] > 1 && l.time ? l.date + ' (' + l.time + ' น.)' : l.date;
+      return '<div class="hist-item" id="hi-' + escHtml(rowKey) + '">'
+        + '<span class="hist-date">' + escHtml(dateLabel) + '</span>'
         + '<div class="history-actions">'
-        + '<span class="pill p-pri pill-xs' + (points > 0 ? '' : ' hidden') + '" id="pt-' + dk + '">+' + points + 'pt</span>'
-        + '<span class="pill ' + attendancePillClass(l.status) + '" id="st-' + dk + '">' + l.status + '</span>'
-        + '<button class="edit-btn" data-sid="' + sid + '" data-dk="' + dk + '" aria-label="แก้ไขประวัติวันที่ ' + escHtml(l.date) + '" title="แก้ไข" onclick="toggleEdit(this)"><i class="fa-solid fa-pen"></i></button>'
+        + '<span class="pill p-pri pill-xs' + (points > 0 ? '' : ' hidden') + '" id="pt-' + escHtml(rowKey) + '">+' + points + 'pt</span>'
+        + '<span class="pill ' + attendancePillClass(l.status) + '" id="st-' + escHtml(rowKey) + '">' + escHtml(l.status) + '</span>'
+        + '<button class="edit-btn" data-sid="' + escHtml(sid) + '" data-dk="' + escHtml(dk) + '" data-log-id="' + escHtml(logId) + '" data-row-key="' + escHtml(rowKey) + '" aria-label="แก้ไขประวัติวันที่ ' + escHtml(dateLabel) + '" title="แก้ไข" onclick="toggleEdit(this)"><i class="fa-solid fa-pen"></i></button>'
         + '</div></div>'
-        + '<div id="er-' + dk + '" class="edit-row">'
+        + '<div id="er-' + escHtml(rowKey) + '" class="edit-row">'
         + '<div class="edit-row-inner">'
-        + '<select id="esel-' + dk + '" class="form-select form-select-sm edit-status-select" onchange="syncEditPointsState(\'' + dk + '\')">'
+        + '<select id="esel-' + escHtml(rowKey) + '" class="form-select form-select-sm edit-status-select" onchange="syncEditPointsState(\'' + escHtml(rowKey) + '\')">'
         + '<option value="มา"' + (l.status === 'มา' ? ' selected' : '') + '>มา</option>'
         + '<option value="กิจกรรม"' + (l.status === 'กิจกรรม' ? ' selected' : '') + '>กิจกรรม</option>'
         + '<option value="ขาด"' + (l.status === 'ขาด' ? ' selected' : '') + '>ขาด</option>'
         + '<option value="ลา"' + (l.status === 'ลา' ? ' selected' : '') + '>ลา</option>'
         + '</select>'
-        + '<input id="epts-' + dk + '" type="number" min="0" step="1" class="form-control form-control-sm edit-points-input" value="' + points + '" placeholder="แต้ม">'
-        + '<button class="btn btn-sm fw-bold btn-primary-action btn-compact" data-sid="' + sid + '" data-dk="' + dk + '" onclick="saveEdit(this)">บันทึก</button>'
-        + '<button class="btn btn-sm btn-outline-secondary btn-compact" data-dk="' + dk + '" onclick="document.getElementById(\'er-\'+this.dataset.dk).classList.remove(\'is-open\')">ยกเลิก</button>'
+        + '<input id="epts-' + escHtml(rowKey) + '" type="number" min="0" step="1" class="form-control form-control-sm edit-points-input" value="' + points + '" placeholder="แต้ม">'
+        + '<button class="btn btn-sm fw-bold btn-primary-action btn-compact" data-sid="' + escHtml(sid) + '" data-dk="' + escHtml(dk) + '" data-log-id="' + escHtml(logId) + '" data-row-key="' + escHtml(rowKey) + '" onclick="saveEdit(this)">บันทึก</button>'
+        + '<button class="btn btn-sm btn-outline-secondary btn-compact" data-row-key="' + escHtml(rowKey) + '" onclick="document.getElementById(\'er-\'+this.dataset.rowKey).classList.remove(\'is-open\')">ยกเลิก</button>'
         + '</div></div>';
     }).join('');
   } catch (e) {
@@ -4978,14 +5014,15 @@ async function loadHistEdit() {
 }
 
 function toggleEdit(btn) {
-  var r = document.getElementById('er-' + btn.dataset.dk);
+  var key = btn.dataset.rowKey || btn.dataset.dk;
+  var r = document.getElementById('er-' + key);
   r.classList.toggle('is-open');
-  syncEditPointsState(btn.dataset.dk);
+  syncEditPointsState(key);
 }
 
-function syncEditPointsState(dateKey) {
-  var statusEl = document.getElementById('esel-' + dateKey);
-  var pointsEl = document.getElementById('epts-' + dateKey);
+function syncEditPointsState(rowKey) {
+  var statusEl = document.getElementById('esel-' + rowKey);
+  var pointsEl = document.getElementById('epts-' + rowKey);
   if (!statusEl || !pointsEl) return;
   var isPresent = statusEl.value === 'มา';
   pointsEl.disabled = !isPresent;
@@ -4994,28 +5031,30 @@ function syncEditPointsState(dateKey) {
 
 async function saveEdit(btn) {
   var sid = btn.dataset.sid, dk = btn.dataset.dk;
-  var nst = document.getElementById('esel-' + dk).value;
-  var ptsEl = document.getElementById('epts-' + dk);
+  var logId = btn.dataset.logId || '';
+  var key = btn.dataset.rowKey || dk;
+  var nst = document.getElementById('esel-' + key).value;
+  var ptsEl = document.getElementById('epts-' + key);
   var pts = Math.max(0, Math.floor(Number(ptsEl ? ptsEl.value : 0) || 0));
   loading('กำลังบันทึก...');
   try {
-    var res = await editAttendanceRecordDb(sid, dk, nst, pts);
+    var res = await editAttendanceRecordDb(sid, dk, nst, pts, logId);
     if (res.status === 'fail') {
       Swal.fire({ icon: 'error', title: 'ผิดพลาด', text: res.msg });
       return;
     }
     Swal.fire({ icon: 'success', title: 'อัปเดตแล้ว', text: res.msg, confirmButtonColor: UI_COLOR_PRIMARY, timer: 1500, timerProgressBar: true });
-    var pill = document.getElementById('st-' + dk);
+    var pill = document.getElementById('st-' + key);
     if (pill) {
       pill.className = 'pill ' + attendancePillClass(nst);
       pill.textContent = nst;
     }
-    var pointPill = document.getElementById('pt-' + dk);
+    var pointPill = document.getElementById('pt-' + key);
     if (pointPill) {
       pointPill.textContent = '+' + (nst === 'มา' ? pts : 0) + 'pt';
       pointPill.classList.toggle('hidden', !(nst === 'มา' && pts > 0));
     }
-    document.getElementById('er-' + dk).classList.remove('is-open');
+    document.getElementById('er-' + key).classList.remove('is-open');
     if (statsLoaded) loadStats();
   } catch (e) {
     onErr(e);

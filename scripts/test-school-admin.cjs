@@ -8,6 +8,7 @@ const moduleRoot = process.env.SQL_QA_MODULE_ROOT || path.join(os.tmpdir(), 'mat
 const { PGlite } = require(path.join(moduleRoot, '@electric-sql/pglite'));
 const migration = fs.readFileSync(path.join(root, '20261010_01_school_term_reset_otp.sql'), 'utf8');
 const resetPatch = fs.readFileSync(path.join(root, '20261010_02_reset_progress_without_dates.sql'), 'utf8');
+const combinedMigration = fs.readFileSync(path.join(root, '20261202_01_combined_grade_and_multi_session.sql'), 'utf8');
 
 function resetSqlChecks() {
   for (const sql of [migration, resetPatch]) {
@@ -66,6 +67,8 @@ async function sqlTests() {
       end; $$;`);
     await db.exec(resetPatch);
     await db.exec(resetPatch);
+    await db.exec(combinedMigration);
+    await db.exec(combinedMigration);
     assert.deepEqual((await db.query('select * from students order by id')).rows,beforePatch,'patch never modifies accounts');
     assert.deepEqual((await db.query('select * from system_settings order by key')).rows,settingsBeforePatch,'patch never changes semester/version');
     assert.equal(await value('select count(*)::integer as value from attendance_logs'), 2, 'migration never resets data');
@@ -83,6 +86,10 @@ async function sqlTests() {
     assert.equal(await value('select count(*)::integer as value from attendance_logs'), 2, 'failed reset rolled back');
     await db.exec("update redemption_logs set status='approved'");
     await rejected('select open_school_attendance_session($1,$2,$3)', [token,'ม.2/3',preview.version], /ห้องจริง/);
+    await rejected('select open_school_attendance_session($1,$2,$3)', [token,'ม.5',preview.version], /ห้องจริง/);
+    const combinedOpened = await value('select open_school_attendance_session($1,$2,$3) as value', [token,'ม.2',preview.version]);
+    assert.equal(combinedOpened.status,'success'); assert.match(combinedOpened.pin,/^\d{4}$/);
+    await db.exec("update system_settings set value='' where key='pin'");
     const opened = await value('select open_school_attendance_session($1,$2,$3) as value', [token,'ม.2/1',preview.version]);
     assert.equal(opened.status,'success'); assert.match(opened.pin,/^\d{4}$/);
     await rejected(reset, args(), /ปิดคาบ/);
@@ -175,11 +182,15 @@ async function sqlTests() {
 function helperTests() {
   const sandbox=vm.createContext({console,Date,Set,Array,document:{addEventListener(){}},normalizeGrade:s=>String(s||'').trim(),escHtml:s=>String(s)});
   vm.runInContext(fs.readFileSync(path.join(root,'school-admin.js'),'utf8'),sandbox);
-  sandbox.schoolRooms=['ม.2/2','ม.2/1','ม.4'];
+  sandbox.schoolRooms=['ม.2/2','ม.2/1','ม.4','ม.6/1'];
   const actual=sandbox.roomOptions(false).map(x=>x.value);
-  assert.equal(actual.join(','),'ม.2/1,ม.2/2,ม.4');
+  assert.equal(actual.join(','),'ม.2/1,ม.2/2,ม.4,ม.6/1');
   assert.ok(!actual.includes('ม.2/3')); assert.ok(!actual.includes('ม.2'));
-  assert.ok(sandbox.roomOptions(true).some(x=>x.value==='ม.2' && x.label.includes('ทุกห้อง')));
+  const aggregated=sandbox.roomOptions(true);
+  assert.ok(aggregated.some(x=>x.value==='ม.2' && x.label.includes('ทุกห้อง')));
+  assert.ok(!aggregated.some(x=>x.value==='ม.6'), 'single-room level must not create redundant aggregate');
+  assert.equal(sandbox.formatGradeDisplay('ม.2'),'ม.2 (ทุกห้อง)');
+  assert.equal(sandbox.formatGradeDisplay('ม.2/1'),'ม.2/1');
   assert.equal(sandbox.validSchoolDate('2026-02-30'),false); assert.equal(sandbox.validSchoolDate('2028-02-29'),true);
   assert.equal(sandbox.semesterLabel({number:'2',year:'2569'}),'2/2569');
   console.log('PASS helpers: actual rooms, aggregates, dates, semester labels');

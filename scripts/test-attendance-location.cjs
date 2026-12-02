@@ -10,6 +10,7 @@ const { PGlite } = require(path.join(qa, '@electric-sql/pglite'));
 const { postgis } = require(path.join(qa, '@electric-sql/pglite-postgis'));
 const root = path.resolve(__dirname, '..');
 const migration = fs.readFileSync(path.join(root, '20261028_01_attendance_geofence.sql'), 'utf8');
+const multiSessionMigration = fs.readFileSync(path.join(root, '20261202_01_combined_grade_and_multi_session.sql'), 'utf8');
 const verify = fs.readFileSync(path.join(root, 'supabase/diagnostics/verify_attendance_geofence.sql'), 'utf8');
 async function main() {
   const db = new PGlite({ extensions: { postgis } });
@@ -28,6 +29,7 @@ async function main() {
     await assert.rejects(() => db.exec(migration), /Review custom attendance/);
     await db.exec('rollback; drop policy fixture_bad_write on attendance_logs');
     await db.exec(migration); await db.exec(migration);
+    await db.exec(multiSessionMigration); await db.exec(multiSessionMigration);
     const verified = (await db.query(verify)).rows[0];
     assert.equal(verified.status, 'GPS_SQL_INSTALLED');
     assert.ok(Object.entries(verified).filter(([key]) => key !== 'status').every(([, value]) => value === true));
@@ -122,6 +124,30 @@ async function main() {
     await db.query("update system_settings set value='fixture-v2' where key='school_data_version'");
     assert.equal(await scalar('select count(*)::int as value from mathquest_private.attendance_location_requests'), 0, 'reset version clears requests');
     assert.deepEqual(await scalar('select to_jsonb(c) as value from mathquest_private.attendance_geofence c'), config, 'reset retains geofence');
+    // Multi-session same-day check-in (morning + afternoon) & combined-grade session check
+    await db.query("update system_settings set value='fixture-v1' where key='school_data_version'");
+    await open();
+    const morningReq = await prepare();
+    assert.equal((await submit(morningReq)).result, 'success', 'morning session succeeds');
+    const sameSessionReq = await prepare();
+    assert.equal((await submit(sameSessionReq)).result, 'duplicate', 'second check-in in same session is duplicate');
+    await db.exec('reset role');
+    const afternoonSession = crypto.randomUUID();
+    await db.query(`insert into system_settings(key,value) values('pin','5678'),('pin_expiry',(clock_timestamp()+interval '40 minutes')::text),
+      ('session_start',clock_timestamp()::text),('active_session_id',$1),('current_grade',$2)
+      on conflict(key) do update set value=excluded.value`, [afternoonSession, '\u0e21.2']);
+    await actor(other);
+    const otherCombinedReq = await rpc('mq_prepare_location_check_in', ['5678', 'fixture-v1']);
+    assert.equal(otherCombinedReq.result, 'ready', 'combined ม.2 accepts other room ม.2/2');
+    assert.equal((await submit(otherCombinedReq, config.latitude, config.longitude, 10, 0, '5678')).result, 'success', 'ม.2/2 student checks in to combined ม.2');
+    await actor(student);
+    const afternoonReq = await rpc('mq_prepare_location_check_in', ['5678', 'fixture-v1']);
+    assert.equal(afternoonReq.result, 'ready');
+    const afternoonRes = await submit(afternoonReq, config.latitude, config.longitude, 10, 0, '5678');
+    assert.equal(afternoonRes.result, 'success', 'afternoon combined session on same day succeeds');
+    await db.exec('reset role');
+    assert.equal(await scalar("select count(*)::int as value from attendance_logs where student_id='00001' and session_id is not null"), 2, 'two distinct sessions recorded on same day for student');
+    assert.equal(await scalar("select count(*)::int as value from attendance_logs where student_id='00002' and session_id is not null"), 1, 'combined session also recorded room 2 student');
     await db.exec('set role anon');
     await assert.rejects(() => prepare(), /permission denied/);
     console.log('PASS actual PostGIS/PGlite: exact site/radius, migration rerun/no-data-change, GPS/PIN/identity/RLS enforcement, boundary uncertainty, freshness/expiry, replay, rollback, teacher provenance, 5/3/0 points, Bangkok opening date, reset invalidation');

@@ -61,7 +61,9 @@ async function main() {
     await page.evaluate(async()=>{await refreshSchoolRooms();await loadPasswordResetRequests();populateSemesterForm();});
     assert.equal(await page.locator('.t-nav .tn').count(),4);
     assert.equal(await page.locator('#targetGrade option[value="ม.2/3"]').count(),0);
-    assert.equal(await page.locator('#targetGrade option[value="ม.2"]').count(),0);
+    assert.equal(await page.locator('#targetGrade option[value="ม.2"]').count(),1);
+    assert.match(await page.locator('#targetGrade option[value="ม.2"]').textContent(),/ทุกห้อง/);
+    assert.equal(await page.locator('#newStudentGrade option[value="ม.2"]').count(),0);
     assert.equal(await page.locator('#statGrade option[value="ม.2"]').count(),1);
     assert.equal(await page.locator('#studentNavCount').textContent(),'1');
     await page.locator('#teacher-tab-manual').click();

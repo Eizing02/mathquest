@@ -170,17 +170,27 @@ function applyStudentGradeFilter(query, grade) {
 function roomOptions(aggregate) {
   var options = schoolRooms.map(function(room) { return { value: room, label: room }; });
   if (aggregate) {
-    var bases = {};
+    var counts = {};
     schoolRooms.forEach(function(room) {
       var match = /^ม\.[1-6](?=\/|$)/.exec(room);
-      if (match && room.indexOf('/') !== -1) bases[match[0]] = true;
+      if (match) counts[match[0]] = (counts[match[0]] || 0) + 1;
     });
-    Object.keys(bases).forEach(function(base) {
+    Object.keys(counts).forEach(function(base) {
+      if (counts[base] < 2) return;
       options = options.filter(function(option) { return option.value !== base; });
       options.push({ value: base, label: base + ' (ทุกห้อง)' });
     });
   }
   return options.sort(function(a, b) { return a.value.localeCompare(b.value, 'th', { numeric: true }); });
+}
+
+function formatGradeDisplay(grade) {
+  var g = normalizeGrade(grade);
+  if (!g) return '';
+  if (/^ม\.[1-6]$/.test(g) && schoolRooms.some(function(room) { return room.indexOf(g + '/') === 0; })) {
+    return g + ' (ทุกห้อง)';
+  }
+  return g;
 }
 
 function roomSelectHtml(aggregate, selected, placeholder, allowAll) {
@@ -201,7 +211,7 @@ async function refreshSchoolRooms() {
     if (!select) return;
     var previous = select.value;
     var choose = ['targetGrade', 'manGrade', 'histGrade', 'bulkGrade', 'newStudentGrade'].indexOf(id) !== -1;
-    select.innerHTML = roomSelectHtml(id !== 'targetGrade' && id !== 'newStudentGrade', previous,
+    select.innerHTML = roomSelectHtml(id !== 'newStudentGrade', previous,
       choose ? (schoolRooms.length ? '-- เลือกชั้น / ห้อง --' : 'ยังไม่มีนักเรียนในระบบ') : '', id === 'rewardReportGrade');
     if (id === 'newStudentGrade') select.innerHTML += '<option value="__new__">เพิ่มห้องใหม่…</option>';
     if (previous && Array.prototype.some.call(select.options, function(option) { return option.value === previous; })) select.value = previous;
